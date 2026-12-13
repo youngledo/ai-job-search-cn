@@ -533,4 +533,4 @@ Thinking about a PR? Read [CONTRIBUTING.md](CONTRIBUTING.md) first - it explains
 
 ## License
 
-本项目使用 MIT License。详见 [LICENSE](LICENSE)。
+本项目使用 MIT License，版权归 Mads Lorentzen 与 [ai-job-search 贡献者](https://github.com/ai-job-search-dev/ai-job-search/graphs/contributors)。详见 [LICENSE](LICENSE)。
