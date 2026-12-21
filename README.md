@@ -275,6 +275,7 @@ xelatex -interaction=nonstopmode cover_example.tex
 - 使用 `/china ...` 处理中国大陆岗位、BOSS 打招呼、中文材料和面试准备。
 - 使用 `/setup`、`/apply`、`/rank`、`/interview`、`/outcome` 处理通用或英文申请流程。
 - `/gmail-sync` 会在写入前让你确认 Gmail 中识别出的申请状态；`/notion-sync` 提供只读 Notion 看板；`/html-report` 生成离线仪表盘；`/upskill` 分析岗位技能差距。
+- `/story` 会帮你整理求职经历草稿，并可附上不含公司名的数量统计。它不会自行发布；你可以选择分享到 [Stories 讨论](https://github.com/ai-job-search-dev/ai-job-search/discussions/categories/stories)，或改用邮件发送。
 
 长期申请状态仍然可以记录在根目录的 `job_search_tracker.csv`。如果你希望保留完整申请
 材料，也可以继续使用 `documents/applications/`。
@@ -289,6 +290,7 @@ xelatex -interaction=nonstopmode cover_example.tex
 - **`/expand`** enriches your profile by scanning public sources you've already linked in it (GitHub repos, portfolio site, Kaggle, Google Scholar) and looking up syllabi for named courses and certifications. Discovered competencies are added to your profile with a source tag. Useful right after `/setup` to surface skills that documents alone don't make explicit.
 - **`/upskill`** analyzes the gap between your profile, your tracked job postings, and your ranked-but-untracked postings (`/rank`'s recorded gaps in `job_scraper/seen_jobs.json`) — or a single posting via `/upskill <URL>`. Produces a prioritized heatmap of skill gaps and a learning plan with web-searched study resources and time estimates. Useful for career planning between applications.
 - **`/html-report`** runs `tools/html_report.py` to generate a self-contained HTML dashboard from `job_search_tracker.csv` and the application archives: a KPI strip, funnel, status, applications-over-time, stage, sector and channel charts (inline SVG and CSS), a follow-up table and a sortable, filterable applications table, with system fonts and light and dark themes. Opens directly in a browser, fully offline. Re-run it any time after `/apply` or `/outcome` adds new entries.
+- **`/story`** helps you write up how your search went and share it in the Stories discussion. It drafts the post with you, and can add optional totals (postings scanned, applications, interviews, offers) counted by `tools/story_stats.py` from your own tracker without any company names. It never posts anything itself: you review the draft and choose whether to share it, or email it instead.
 - **`/add-template`** registers your own CV or cover letter template (LaTeX, Typst, or another toolchain) in place of the stock ones. It captures the template's instructions (source extension, compile command, fonts, style rules, page limit), runs a mandatory test compile, and wires the template into `/apply`. See [Custom templates](#custom-templates) below.
 - **`/add-portal`** generates a job-portal search skill for a job board in your market. It investigates the portal (search URL pattern, result structure, access rules), scaffolds the CLI skill from the same structure as the community portals, and test-runs a live query before registering. See [Job search tools](#job-search-tools) below.
 
@@ -312,6 +314,7 @@ xelatex -interaction=nonstopmode cover_example.tex
 - `/expand`：基于 `documents/` 与公开信息扩展能力档案。
 - `/rank`、`/interview`、`/outcome`：通用版本的岗位排序、面试准备与结果归档；`/outcome followup` 可为长期无回应的申请准备跟进草稿。
 - `/gmail-sync`、`/notion-sync`、`/html-report`、`/upskill`：Gmail 状态同步提议、只读 Notion 管道视图、离线求职看板与技能差距分析。
+- `/story`：整理求职经历草稿，并可附上不含公司名的统计；只生成草稿，不自动发布。
 - `/add-template`：注册自定义 LaTeX 模板（占位符形式，可安全提交）。
 - `/add-portal`：为你的国家/地区生成本地招聘门户 CLI skill（拒绝登录墙门户）。
 - `/reset`：清除 profile 或 documents 数据，需输入 `RESET` 确认。
@@ -334,6 +337,7 @@ ai-job-search/
 │   │   ├── interview.md               # /interview stage-specific prep pack + mock interview
 │   │   ├── html-report.md             # /html-report generate application tracker dashboard
 │   │   ├── notion-sync.md             # /notion-sync one-way pipeline view in a Notion database
+│   │   ├── story.md                   # /story help write up how your search went (optional name-free totals)
 │   │   └── reset.md                   # /reset wipe profile data or documents folder
 │   ├── skills/
 │   │   ├── job-application-assistant/  # Core application skill
@@ -383,6 +387,7 @@ ai-job-search/
 │   ├── robots_check.py                # Gate the browser-header retry against robots.txt
 │   ├── scrape_state.py                # /scrape state: candidates, store, history over seen_jobs.json
 │   ├── security_guards.py             # CI guards: permission allow/ask/deny, skill grants, gitignore, manifests
+│   ├── story_stats.py                 # /story name-free totals from your tracker and scrape history
 │   ├── upstream_triage.py             # Sort upstream commits into worth-reviewing vs probably-skip
 │   ├── verify_layout.py               # Measure a compiled PDF's page layout (holes, orphans, footer collisions)
 │   ├── verify_pdf.py                  # Verify a compiled PDF's page count and extractable text
