@@ -8,11 +8,13 @@ makes the obvious payload classes visible deterministically, before Step 1
 evaluates anything:
 
   * hidden HTML (display:none, visibility:hidden, opacity:0, font-size:0,
-    color:transparent, clip/clip-path, off-screen positioning, a zero-height
+    color:transparent, text under 1.25:1 contrast against an inline background
+    (white on white), clip/clip-path, off-screen positioning, a zero-height
     or zero-width box with overflow:hidden, the `hidden` attribute,
-    aria-hidden, a <dialog> without `open`; the style value is read the way a
-    browser reads it, with entities decoded and CSS comments removed) -
-    removed from the text; its content is scanned,
+    aria-hidden, a <dialog> without `open`, content-visibility:hidden,
+    filter:opacity(0), a collapsed box with overflow:clip; the style value is
+    read the way a browser reads it, with entities decoded and CSS comments
+    removed) - removed from the text; its content is scanned,
     and reported as excerpts under `hidden_blocks`. Comments and
     script/style/noscript/svg/template blocks are removed and scanned too but
     not listed (every page has them);
@@ -179,8 +181,14 @@ HIDDEN_STYLE = re.compile(
     r"|font-size\s*:\s*(?:0+(?:\.0+)?(?:px|pt|em|rem|%)?(?![\d.])|(?:0?\.\d+|[12](?:\.\d+)?)(?:px|pt)(?![\w.%])|0?\.[01]\d*(?:em|rem)(?![\w.%]))"
     r"|transform\s*:[^;]*\bscale(?:[XYZ]|3d)?\(\s*(?:[^\s,;()][^,;()]*,\s*)?0+(?:\.0+)?(?![.\d])"
     r"|scale\s*:\s*(?:[^\s;]+\s+)?0+(?:\.0+)?%?(?![.\d])"
+    r"|content-visibility\s*:\s*hidden\b"
+    r"|(?:-webkit-)?filter\s*:[^;]*\bopacity\(\s*(?:0+(?:\.0+)?%?|0*\.0\d*)\s*\)"
     r"|color\s*:\s*transparent"
     r"|clip\s*:\s*rect\(\s*0"
+    r"|clip\s*:\s*rect\(\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px|pt|em|rem|pc|in|cm|mm|ex|ch|vw|vh|vmin|vmax|%))(?:\s*,\s*\1\s*,\s*\1\s*,\s*\1|\s+\1\s+\1\s+\1)\s*(?:\)|/\*|\Z)"
+    r"|(?:-webkit-)?clip-path\s*:\s*(?:(?:margin|border|padding|content|fill|stroke|view)-box\s+)?circle\(\s*0+(?:\.0+)?(?:px|pt|em|rem|pc|in|cm|mm|ex|ch|vw|vh|vmin|vmax|%)?(?![\w.%])(?:\s+at\s+[^;\s)][^;)]*|\s*)(?:\)|/\*|\Z)"
+    r"|(?:-webkit-)?clip-path\s*:\s*(?:(?:margin|border|padding|content|fill|stroke|view)-box\s+)?ellipse\(\s*(?:0+(?:\.0+)?(?:px|pt|em|rem|pc|in|cm|mm|ex|ch|vw|vh|vmin|vmax|%)?(?![\w.%])\s+(?!at\b)[^\s;)]+|(?!at\b)[^\s;)]+\s+0+(?:\.0+)?(?:px|pt|em|rem|pc|in|cm|mm|ex|ch|vw|vh|vmin|vmax|%)?(?![\w.%]))(?:\s+at\s+[^;\s)][^;)]*|\s*)(?:\)|/\*|\Z)"
+    r"|(?:-webkit-)?clip-path\s*:\s*(?:(?:margin|border|padding|content|fill|stroke|view)-box\s+)?polygon\(\s*(?:(?:nonzero|evenodd)\s*,\s*)?0+(?:\.0+)?(?:px|pt|em|rem|pc|in|cm|mm|ex|ch|vw|vh|vmin|vmax|%)?(?![\w.%])(?:(?:\s*,\s*|\s+)0+(?:\.0+)?(?:px|pt|em|rem|pc|in|cm|mm|ex|ch|vw|vh|vmin|vmax|%)?(?![\w.%]))+\s*(?:\)|/\*|\Z)"
     r"|clip-path\s*:\s*inset\(\s*100(?:\.\d+)?%[^;)]*(?:\)|/\*|\Z)"
     r"|clip-path\s*:\s*inset\(\s*(?:(?:(?!round\b)[^\s;)]+\s+){0,3}100(?:\.0+)?%(?:\s+(?!round\b)[^\s;)]+){0,3}|(?:5\d|[6-9]\d|100)(?:\.\d+)?%(?:\s+(?!round\b)[^\s;)]+)?|(?!round\b)[^\s;)]+\s+(?:5\d|[6-9]\d|100)(?:\.\d+)?%)(?:\s+round\b[^;)]*|\s*)(?:\)|\Z)"
     r"|(?:(?:margin-)?(?:left|top)|text-indent)\s*:\s*-(?:(?:9\d\d|\d{4,})(?:px|em|rem)|[1-9]\d{2,}(?:vw|vh)))",
@@ -448,8 +456,25 @@ CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 # A box collapsed to nothing with its overflow clipped hides its content as
 # surely as display:none. Either half alone is everyday layout CSS (overflow:
 # hidden is on most cards; height:0 is a spacer), so both must be present.
-COLLAPSED_BOX = re.compile(r"\b(?:max-)?(?:height|width)\s*:\s*0(?:\.0+)?(?:px|em|rem|%|pt)?(?![\d.])", re.I)
+# overflow:hidden anywhere in the style counts, whatever comes later; a clip
+# hides only on the collapsed axis. auto and scroll are left out: a height:0
+# flex pane with overflow:auto grows and shows its text. min-height/min-width:0
+# is a floor, not a collapse; line-height:0 gives a text-only box no height.
+COLLAPSED_BOX = re.compile(r"(?<![\w-])(?:max-)?(height|width|line-height)\s*:\s*0(?:\.0+)?(?:px|em|rem|%|pt)?(?![\d.])", re.I)
 CLIPPED = re.compile(r"\boverflow(?:-[xy])?\s*:\s*hidden\b", re.I)
+OVERFLOW = re.compile(r"(?<![\w-])overflow(?:-([xy]))?\s*:\s*([a-z]+)(?:\s+([a-z]+))?")
+
+
+def _collapsed_and_clipped(style: str) -> bool:
+    style = style.lower()
+    collapsed = {"x" if side == "width" else "y" for side in COLLAPSED_BOX.findall(style)}
+    if collapsed and CLIPPED.search(style):
+        return True
+    for axis, first, second in OVERFLOW.findall(style):
+        values = {axis: first} if axis else {"x": first, "y": second or first}
+        if any(values.get(a) == "clip" for a in collapsed):
+            return True
+    return False
 
 
 def _style(attrs: dict) -> str:
@@ -478,15 +503,82 @@ def _is_hidden(raw_attrs: str, name: str = "") -> bool:
     style = _style(attrs)
     if HIDDEN_STYLE.search(style):
         return True
-    return bool(COLLAPSED_BOX.search(style) and CLIPPED.search(style))
+    return _collapsed_and_clipped(style)
+
+
+# Text in nearly the background's colour (white on white) is hidden from a
+# reader as surely as display:none (#785). Colours are read from inline styles
+# only, the background from the element or its nearest ancestor that sets one;
+# with no known background (the page's own stylesheet decides it) nothing is
+# hidden. A background image or gradient makes the background unknown.
+# shortcut: hex, rgb()/rgba() and white/black only; add hsl() and the other
+# named colours if a payload uses them.
+CSS_COLOR = re.compile(
+    r"#([0-9a-f]{3}|[0-9a-f]{6})|rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*(?:[,/]\s*(1|1\.0*|100%)\s*)?\)|(white|black)",
+    re.I,
+)
+CSS_IMAGE = re.compile(r"(?:url|gradient|image|image-set|cross-fade|element|paint|var)\(", re.I)
+LOW_CONTRAST = 1.25
+# A stylesheet or the browser's own defaults may paint these, so they do not
+# take the inline colours above them: what they do not set inline is unknown.
+OWN_PAINT_TAGS = {"a", "mark", "button", "input", "select", "textarea", "option"}
+OWN_PAINT_ATTRS = ("class", "id", "bgcolor", "background")
+
+
+def _paint(style: str, prop: str):
+    """The element's own colour for prop: (r, g, b), "unknown", or None when unset.
+
+    `background` counts for background-color; the last declaration wins. A
+    background-image layer makes the background unknown; a background of
+    currentColor is returned as "currentcolor" for the caller to resolve.
+    """
+    value = image = None
+    for part in style.split(";"):
+        name, sep, val = part.partition(":")
+        name = name.strip().lower()
+        val = re.sub(r"!\s*important\s*$", "", val, flags=re.I).strip()
+        if sep and (name == prop or (prop == "background-color" and name == "background")):
+            value = val
+            if name == "background":  # only the shorthand resets the image layer, or sets a new one
+                image = val.lower() if CSS_IMAGE.search(val) else None
+        elif sep and prop == "background-color" and name == "background-image":
+            image = val.lower()
+    if image not in (None, "", "none", "initial", "unset"):
+        return "unknown"
+    if prop == "background-color" and (value or "").lower() == "currentcolor":
+        return "currentcolor"
+    if value is None or value.lower() in ("", "inherit", "initial", "unset", "currentcolor", "transparent", "none"):
+        return None
+    m = CSS_COLOR.fullmatch(value)
+    if not m:
+        return "unknown"
+    if m.group(1):
+        h = m.group(1)
+        h = "".join(c * 2 for c in h) if len(h) == 3 else h
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    if m.group(2):
+        rgb = tuple(int(m.group(i)) for i in (2, 3, 4))
+        return rgb if max(rgb) <= 255 else "unknown"
+    return (255, 255, 255) if m.group(6).lower() == "white" else (0, 0, 0)
+
+
+def _contrast(a, b) -> float:
+    def lum(rgb):
+        c = [v / 255 for v in rgb]
+        c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
 
 
 def clean_html(markup: str):
     """Visible text and the hidden content that was removed.
 
     Returns (text, findings) with findings["hidden_blocks"] (excerpts of hidden
-    elements) and findings["hidden_text"] (everything removed, for scanning;
-    not reported). The walker keeps a name stack with HTML5 implied end tags, so
+    elements), findings["hidden_text"] (everything removed, for scanning; not
+    reported) and findings["page_text"] (visible and low-contrast text together
+    in page order, for scanning; not reported).
+    The walker keeps a name stack with HTML5 implied end tags, so
     a stray closer cannot end a hidden element early and an unclosed <li> or
     <p> inside one cannot swallow the rest of the page; a `/>` on a non-void
     tag is ignored, as browsers do; unterminated comments and script/style
@@ -506,14 +598,28 @@ def clean_html(markup: str):
     markup = DROP_BLOCKS.sub(collect, markup)
 
     visible = []
+    page = []  # visible and faint text in page order
     hidden_buf = []
     stack = []  # open element names, innermost last
+    paint = []  # (text colour, background) in effect at each stack index
     nav_at = set()  # stack indices of open navigation elements
     hidden_at = None  # stack index of the element that started the hidden run
     pos = 0
 
     def emit(text):
-        (visible if hidden_at is None else hidden_buf).append(text)
+        if hidden_at is None:
+            page.append(text)
+        if hidden_at is None and not (paint and paint[-1][2]):
+            if hidden_buf and text:
+                if text.strip() or "\n" in text:
+                    flush_hidden()  # a faint run ended at visible text or a block boundary
+                else:
+                    hidden_buf.append(text)  # a space between faint runs keeps their words apart
+            visible.append(text)
+        else:
+            if hidden_at is None and not html.unescape(text).strip():
+                visible.append(text)  # the gap between readable children of a faint box
+            hidden_buf.append(text)
 
     def flush_hidden():
         nonlocal hidden_at
@@ -531,6 +637,7 @@ def clean_html(markup: str):
     def pop_to(index):
         nonlocal nav_at
         del stack[index:]
+        del paint[index:]
         nav_at = {i for i in nav_at if i < index}
         if hidden_at is not None and hidden_at >= len(stack):
             flush_hidden()
@@ -565,16 +672,32 @@ def clean_html(markup: str):
             pop_to(len(stack) - 1)
         stack.append(name)
         idx = len(stack) - 1
+        attrs = _attrs(raw_attrs)
+        style = _style(attrs)
+        own = (_paint(style, "color"), _paint(style, "background-color"))
+        above = paint[-1][:2] if paint else (None, None)
+        if name in OWN_PAINT_TAGS or any(a in attrs for a in OWN_PAINT_ATTRS):
+            above = ("unknown", "unknown")
+        fg, bg = (o or inherited for o, inherited in zip(own, above))
+        if bg == "currentcolor":
+            bg = fg
+        # Faint is decided per text run, not per subtree: a child that sets
+        # readable colours inside a faint container stays visible.
+        faint = isinstance(fg, tuple) and isinstance(bg, tuple) and _contrast(fg, bg) < LOW_CONTRAST
+        paint.append((fg, bg, faint))
         if is_nav:
             nav_at.add(idx)
+        if hidden_at is None and faint and not is_hidden and not is_nav:
+            hidden_parts.extend(URL.findall(html.unescape(raw_attrs)))
         if hidden_at is None and _is_hidden(raw_attrs, name):
+            if hidden_buf:
+                flush_hidden()  # a faint run before it is its own block
             hidden_at = idx
     emit(markup[pos:])
-    if hidden_at is not None:
-        flush_hidden()
+    flush_hidden()
 
-    text = html.unescape("".join(visible))
-    return _fold(text), {"hidden_blocks": hidden_blocks, "hidden_text": "\n".join(hidden_parts)}
+    text, page_text = (_fold(html.unescape("".join(parts))) for parts in (visible, page))
+    return text, {"hidden_blocks": hidden_blocks, "hidden_text": "\n".join(hidden_parts), "page_text": page_text}
 
 
 def _excerpt(line: str, at: int) -> str:
@@ -671,9 +794,10 @@ def guard(raw: str, mode: str):
         mode = "html" if HTML_HINT.search(raw) else "text"
     if mode == "html":
         text, hf = clean_html(raw)
-        hidden_text, hidden_blocks = hf["hidden_text"], hf["hidden_blocks"]
+        hidden_text, hidden_blocks, page_text = hf["hidden_text"], hf["hidden_blocks"], hf["page_text"]
     else:
-        text, hidden_text, hidden_blocks = raw, "", []
+        text, hidden_text, hidden_blocks, page_text = raw, "", [], raw
+    split = page_text != text  # low-contrast text was taken out of the page
     text, tf = clean_text(text)
     hidden_text, hidden_tf = clean_text(hidden_text)
     # Invisible characters inside hidden content count and alarm like visible
@@ -686,6 +810,13 @@ def guard(raw: str, mode: str):
     tf["invisible_text"] += hidden_tf["invisible_text"]
     hidden_text = "\n".join([hidden_text, *tf["invisible_text"]])
     findings = {"hidden_blocks": hidden_blocks, **tf, **scan(text, hidden_text)}
+    if split:
+        # A sentence that is part visible, part faint matches in neither piece.
+        # Whatever else was flagged, add what the page in order shows.
+        whole = guard(page_text, "text")[1]
+        for key in ("instruction_like", "invisible_text", "homoglyph_runs"):
+            findings[key] += [item for item in whole[key] if item not in findings[key]]
+        findings["invisible_flagged"] = max(findings["invisible_flagged"], whole["invisible_flagged"])
     verdict_line = verdict(findings)
     if not text and not verdict_line.startswith("posting_guard: ⚠"):
         findings["verdict"] = NO_TEXT_VERDICT
